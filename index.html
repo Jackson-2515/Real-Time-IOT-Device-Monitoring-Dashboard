@@ -1,0 +1,1049 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Real-Time IoT Device Monitoring Dashboard</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chartjs-adapter-date-fns/dist/chartjs-adapter-date-fns.bundle.min.js"></script>
+    <script src="/socket.io/socket.io.js"></script>
+    <style>
+        :root {
+            --primary-gradient: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            --secondary-gradient: linear-gradient(135deg, #f093fb 0%, #f5576c 100%);
+            --success-gradient: linear-gradient(135deg, #4facfe 0%, #00f2fe 100%);
+            --warning-gradient: linear-gradient(135deg, #43e97b 0%, #38f9d7 100%);
+            --danger-gradient: linear-gradient(135deg, #fa709a 0%, #fee140 100%);
+        }
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Inter', sans-serif;
+            background: linear-gradient(135deg, #0c0c0c 0%, #1a1a2e 50%, #16213e 100%);
+            min-height: 100vh;
+            overflow-x: hidden;
+        }
+
+        .glass-card {
+            background: rgba(255, 255, 255, 0.05);
+            backdrop-filter: blur(20px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            border-radius: 20px;
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+        }
+
+        .device-card {
+            background: linear-gradient(145deg, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0.02));
+            backdrop-filter: blur(20px);
+            border: 1px solid rgba(255, 255, 255, 0.15);
+            border-radius: 24px;
+            box-shadow: 0 20px 40px rgba(0, 0, 0, 0.4);
+            transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+            position: relative;
+            overflow: hidden;
+        }
+
+        .device-card:hover {
+            transform: translateY(-8px);
+            box-shadow: 0 32px 64px rgba(0, 0, 0, 0.5);
+        }
+
+        .device-card::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            height: 2px;
+            background: var(--primary-gradient);
+            opacity: 0.8;
+        }
+
+        .pulse-animation {
+            animation: pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+        }
+
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.5; }
+        }
+
+        .data-flow {
+            position: relative;
+            overflow: hidden;
+        }
+
+        .data-flow::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: -100%;
+            width: 100%;
+            height: 100%;
+            background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.1), transparent);
+            animation: dataFlow 3s linear infinite;
+        }
+
+        @keyframes dataFlow {
+            0% { left: -100%; }
+            100% { left: 100%; }
+        }
+
+        .metric-value {
+            font-size: 2.5rem;
+            font-weight: 800;
+            background: var(--primary-gradient);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+            text-shadow: 0 0 30px rgba(102, 126, 234, 0.5);
+            animation: glow 2s ease-in-out infinite alternate;
+        }
+
+        @keyframes glow {
+            from { text-shadow: 0 0 20px rgba(102, 126, 234, 0.5); }
+            to { text-shadow: 0 0 30px rgba(102, 126, 234, 0.8), 0 0 40px rgba(102, 126, 234, 0.3); }
+        }
+
+        .status-indicator {
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            animation: statusPulse 1.5s ease-in-out infinite;
+        }
+
+        .status-online {
+            background: #10b981;
+            box-shadow: 0 0 20px rgba(16, 185, 129, 0.6);
+        }
+
+        .status-warning {
+            background: #f59e0b;
+            box-shadow: 0 0 20px rgba(245, 158, 11, 0.6);
+        }
+
+        .status-offline {
+            background: #ef4444;
+            box-shadow: 0 0 20px rgba(239, 68, 68, 0.6);
+        }
+
+        @keyframes statusPulse {
+            0%, 100% { transform: scale(1); opacity: 1; }
+            50% { transform: scale(1.2); opacity: 0.8; }
+        }
+
+        .device-icon {
+            width: 60px;
+            height: 60px;
+            border-radius: 16px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .device-icon::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: var(--primary-gradient);
+            opacity: 0.1;
+            animation: iconGlow 3s ease-in-out infinite;
+        }
+
+        @keyframes iconGlow {
+            0%, 100% { opacity: 0.1; }
+            50% { opacity: 0.3; }
+        }
+
+        .chart-container {
+            position: relative;
+            height: 200px;
+            background: rgba(0, 0, 0, 0.2);
+            border-radius: 16px;
+            padding: 16px;
+            margin-top: 16px;
+        }
+
+        .floating-particles {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            z-index: 1;
+        }
+
+        .particle {
+            position: absolute;
+            width: 4px;
+            height: 4px;
+            background: rgba(102, 126, 234, 0.6);
+            border-radius: 50%;
+            animation: float 6s linear infinite;
+        }
+
+        @keyframes float {
+            0% {
+                transform: translateY(100vh) rotate(0deg);
+                opacity: 0;
+            }
+            10% {
+                opacity: 1;
+            }
+            90% {
+                opacity: 1;
+            }
+            100% {
+                transform: translateY(-100vh) rotate(360deg);
+                opacity: 0;
+            }
+        }
+
+        .alert-item {
+            background: rgba(239, 68, 68, 0.1);
+            border-left: 4px solid #ef4444;
+            border-radius: 8px;
+            padding: 12px 16px;
+            margin-bottom: 8px;
+            animation: slideInRight 0.5s ease-out;
+        }
+
+        @keyframes slideInRight {
+            from {
+                transform: translateX(100%);
+                opacity: 0;
+            }
+            to {
+                transform: translateX(0);
+                opacity: 1;
+            }
+        }
+
+        .metric-card {
+            background: rgba(255, 255, 255, 0.03);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            border-radius: 12px;
+            padding: 12px;
+            text-align: center;
+            transition: all 0.3s ease;
+        }
+
+        .metric-card:hover {
+            background: rgba(255, 255, 255, 0.06);
+            transform: translateY(-2px);
+        }
+
+        .connection-line {
+            position: absolute;
+            height: 2px;
+            background: linear-gradient(90deg, transparent, #667eea, transparent);
+            animation: connectionPulse 2s ease-in-out infinite;
+        }
+
+        @keyframes connectionPulse {
+            0%, 100% { opacity: 0.3; }
+            50% { opacity: 1; }
+        }
+
+        .header-glow {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+            text-shadow: 0 0 40px rgba(102, 126, 234, 0.5);
+        }
+
+        .live-indicator {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            background: rgba(16, 185, 129, 0.1);
+            border: 1px solid rgba(16, 185, 129, 0.3);
+            border-radius: 20px;
+            padding: 4px 12px;
+            font-size: 0.875rem;
+            font-weight: 600;
+            color: #10b981;
+        }
+
+        .live-dot {
+            width: 8px;
+            height: 8px;
+            background: #10b981;
+            border-radius: 50%;
+            animation: livePulse 1s ease-in-out infinite;
+        }
+
+        @keyframes livePulse {
+            0%, 100% { transform: scale(1); opacity: 1; }
+            50% { transform: scale(1.3); opacity: 0.7; }
+        }
+    </style>
+</head>
+<body class="min-h-screen">
+    <!-- Floating Particles Background -->
+    <div class="floating-particles" id="particles"></div>
+
+    <div class="container mx-auto px-6 py-8 relative z-10">
+        <!-- Header -->
+        <header class="text-center mb-12">
+            <div class="flex items-center justify-center gap-4 mb-4">
+                <div class="live-indicator">
+                    <div class="live-dot"></div>
+                    <span>LIVE</span>
+                </div>
+            </div>
+            <h1 class="text-6xl font-bold header-glow mb-4">
+                IoT Device Monitoring
+            </h1>
+            <p class="text-xl text-gray-300 mb-8">
+                Real-time monitoring of connected devices with advanced analytics
+            </p>
+        </header>
+
+        <!-- System Status Overview -->
+        <div class="glass-card p-8 mb-12">
+            <div class="flex items-center justify-between mb-6">
+                <h2 class="text-2xl font-bold text-white">System Overview</h2>
+                <div class="flex items-center gap-4">
+                    <div class="status-indicator status-online"></div>
+                    <span class="text-green-400 font-semibold">All Systems Operational</span>
+                </div>
+            </div>
+            <div class="grid grid-cols-1 md:grid-cols-4 gap-6">
+                <div class="metric-card">
+                    <div class="text-3xl font-bold text-blue-400 mb-2" id="total-devices">3</div>
+                    <div class="text-gray-400">Active Devices</div>
+                </div>
+                <div class="metric-card">
+                    <div class="text-3xl font-bold text-green-400 mb-2" id="total-alerts">0</div>
+                    <div class="text-gray-400">Active Alerts</div>
+                </div>
+                <div class="metric-card">
+                    <div class="text-3xl font-bold text-purple-400 mb-2" id="data-points">0</div>
+                    <div class="text-gray-400">Data Points</div>
+                </div>
+                <div class="metric-card">
+                    <div class="text-3xl font-bold text-yellow-400 mb-2" id="uptime">100%</div>
+                    <div class="text-gray-400">System Uptime</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Device Cards -->
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-8 mb-12">
+            <!-- Temperature Sensor -->
+            <div class="device-card p-8" id="device-1">
+                <div class="flex items-center justify-between mb-6">
+                    <div class="flex items-center gap-4">
+                        <div class="device-icon bg-blue-500/20">
+                            <svg class="w-8 h-8 text-blue-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"></path>
+                            </svg>
+                        </div>
+                        <div>
+                            <h3 class="text-xl font-bold text-white">Temperature Sensor</h3>
+                            <p class="text-gray-400 text-sm">Device ID: TEMP-001</p>
+                        </div>
+                    </div>
+                    <div class="status-indicator status-online"></div>
+                </div>
+
+                <div class="data-flow mb-6">
+                    <div class="text-center">
+                        <div class="metric-value" id="temp-1-value">--</div>
+                        <div class="text-gray-400 text-lg">°C</div>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-2 gap-4 mb-6">
+                    <div class="metric-card">
+                        <div class="text-lg font-bold text-blue-400" id="d1-battery">--</div>
+                        <div class="text-gray-400 text-sm">Battery %</div>
+                    </div>
+                    <div class="metric-card">
+                        <div class="text-lg font-bold text-green-400" id="d1-rssi">--</div>
+                        <div class="text-gray-400 text-sm">Signal dBm</div>
+                    </div>
+                    <div class="metric-card">
+                        <div class="text-lg font-bold text-purple-400" id="d1-memory">--</div>
+                        <div class="text-gray-400 text-sm">Memory %</div>
+                    </div>
+                    <div class="metric-card">
+                        <div class="text-lg font-bold text-yellow-400" id="d1-uptime">--</div>
+                        <div class="text-gray-400 text-sm">Uptime s</div>
+                    </div>
+                </div>
+
+                <div class="chart-container">
+                    <canvas id="temp-chart-1"></canvas>
+                </div>
+            </div>
+
+            <!-- Humidity Sensor -->
+            <div class="device-card p-8" id="device-2">
+                <div class="flex items-center justify-between mb-6">
+                    <div class="flex items-center gap-4">
+                        <div class="device-icon bg-green-500/20">
+                            <svg class="w-8 h-8 text-green-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 15a4 4 0 004 4h9a5 5 0 10-.1-9.999 5.002 5.002 0 10-9.78 2.096A4.001 4.001 0 003 15z"></path>
+                            </svg>
+                        </div>
+                        <div>
+                            <h3 class="text-xl font-bold text-white">Humidity Sensor</h3>
+                            <p class="text-gray-400 text-sm">Device ID: HUM-002</p>
+                        </div>
+                    </div>
+                    <div class="status-indicator status-online"></div>
+                </div>
+
+                <div class="data-flow mb-6">
+                    <div class="text-center">
+                        <div class="metric-value" id="humidity-2-value">--</div>
+                        <div class="text-gray-400 text-lg">%</div>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-2 gap-4 mb-6">
+                    <div class="metric-card">
+                        <div class="text-lg font-bold text-blue-400" id="d2-battery">--</div>
+                        <div class="text-gray-400 text-sm">Battery %</div>
+                    </div>
+                    <div class="metric-card">
+                        <div class="text-lg font-bold text-green-400" id="d2-rssi">--</div>
+                        <div class="text-gray-400 text-sm">Signal dBm</div>
+                    </div>
+                    <div class="metric-card">
+                        <div class="text-lg font-bold text-purple-400" id="d2-memory">--</div>
+                        <div class="text-gray-400 text-sm">Memory %</div>
+                    </div>
+                    <div class="metric-card">
+                        <div class="text-lg font-bold text-yellow-400" id="d2-uptime">--</div>
+                        <div class="text-gray-400 text-sm">Uptime s</div>
+                    </div>
+                </div>
+
+                <div class="chart-container">
+                    <canvas id="humidity-chart-2"></canvas>
+                </div>
+            </div>
+
+            <!-- Light Sensor -->
+            <div class="device-card p-8" id="device-3">
+                <div class="flex items-center justify-between mb-6">
+                    <div class="flex items-center gap-4">
+                        <div class="device-icon bg-yellow-500/20">
+                            <svg class="w-8 h-8 text-yellow-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z"></path>
+                            </svg>
+                        </div>
+                        <div>
+                            <h3 class="text-xl font-bold text-white">Light Sensor</h3>
+                            <p class="text-gray-400 text-sm">Device ID: LIGHT-003</p>
+                        </div>
+                    </div>
+                    <div class="status-indicator status-online"></div>
+                </div>
+
+                <div class="data-flow mb-6">
+                    <div class="text-center">
+                        <div class="metric-value" id="light-3-value">--</div>
+                        <div class="text-gray-400 text-lg">lux</div>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-2 gap-4 mb-6">
+                    <div class="metric-card">
+                        <div class="text-lg font-bold text-blue-400" id="d3-battery">--</div>
+                        <div class="text-gray-400 text-sm">Battery %</div>
+                    </div>
+                    <div class="metric-card">
+                        <div class="text-lg font-bold text-green-400" id="d3-rssi">--</div>
+                        <div class="text-gray-400 text-sm">Signal dBm</div>
+                    </div>
+                    <div class="metric-card">
+                        <div class="text-lg font-bold text-purple-400" id="d3-memory">--</div>
+                        <div class="text-gray-400 text-sm">Memory %</div>
+                    </div>
+                    <div class="metric-card">
+                        <div class="text-lg font-bold text-yellow-400" id="d3-uptime">--</div>
+                        <div class="text-gray-400 text-sm">Uptime s</div>
+                    </div>
+                </div>
+
+                <div class="chart-container">
+                    <canvas id="light-chart-3"></canvas>
+                </div>
+            </div>
+        </div>
+
+        <!-- Alerts Panel -->
+        <div class="glass-card p-8 mb-12">
+            <div class="flex items-center justify-between mb-6">
+                <h2 class="text-2xl font-bold text-white">System Alerts</h2>
+                <button id="clear-alerts" class="px-4 py-2 bg-red-500/20 text-red-400 rounded-lg hover:bg-red-500/30 transition-colors">
+                    Clear All
+                </button>
+            </div>
+            <div id="alerts-list" class="space-y-3 max-h-64 overflow-y-auto">
+                <div class="text-center text-gray-500 py-8">
+                    <svg class="w-12 h-12 mx-auto mb-4 text-gray-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"></path>
+                    </svg>
+                    <p>No active alerts</p>
+                </div>
+            </div>
+        </div>
+
+        <!-- Data Correlation View -->
+        <div class="glass-card p-8">
+            <h2 class="text-2xl font-bold text-white mb-6">Data Correlation Analysis</h2>
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-6 mb-6">
+                <div>
+                    <label class="block text-gray-300 text-sm font-medium mb-2">Series A</label>
+                    <select id="corr-a" class="w-full bg-gray-800/50 border border-gray-600 rounded-lg px-4 py-3 text-white focus:ring-2 focus:ring-blue-500 focus:border-transparent">
+                        <option value="device-1.temperature">Temperature Sensor</option>
+                        <option value="device-2.humidity">Humidity Sensor</option>
+                        <option value="device-3.light">Light Sensor</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="block text-gray-300 text-sm font-medium mb-2">Series B</label>
+                    <select id="corr-b" class="w-full bg-gray-800/50 border border-gray-600 rounded-lg px-4 py-3 text-white focus:ring-2 focus:ring-blue-500 focus:border-transparent">
+                        <option value="device-2.humidity">Humidity Sensor</option>
+                        <option value="device-1.temperature">Temperature Sensor</option>
+                        <option value="device-3.light">Light Sensor</option>
+                    </select>
+                </div>
+                <div class="flex items-end">
+                    <button id="corr-apply" class="w-full bg-gradient-to-r from-blue-500 to-purple-600 hover:from-blue-600 hover:to-purple-700 text-white font-bold py-3 px-6 rounded-lg transition-all duration-300 transform hover:scale-105">
+                        Analyze
+                    </button>
+                </div>
+            </div>
+            <div class="chart-container" style="height: 300px;">
+                <canvas id="corr-chart"></canvas>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Enhanced IoT Dashboard with Real-time Animations
+        let charts = {};
+        let datasets = {};
+        let socket;
+        let telemetryQueue = [];
+        let flushTimer = null;
+        let corrChart = null;
+        let dataPointCount = 0;
+
+        // Create floating particles
+        function createParticles() {
+            const particlesContainer = document.getElementById('particles');
+            const particleCount = 50;
+
+            for (let i = 0; i < particleCount; i++) {
+                const particle = document.createElement('div');
+                particle.className = 'particle';
+                particle.style.left = Math.random() * 100 + '%';
+                particle.style.animationDelay = Math.random() * 6 + 's';
+                particle.style.animationDuration = (Math.random() * 3 + 3) + 's';
+                particlesContainer.appendChild(particle);
+            }
+        }
+
+        // Initialize charts with enhanced styling
+        function initializeCharts() {
+            const chartConfigs = [
+                { id: 'temp-chart-1', label: 'Temperature (°C)', color: '#3b82f6', gradient: 'rgba(59, 130, 246, 0.1)' },
+                { id: 'humidity-chart-2', label: 'Humidity (%)', color: '#10b981', gradient: 'rgba(16, 185, 129, 0.1)' },
+                { id: 'light-chart-3', label: 'Light (lux)', color: '#f59e0b', gradient: 'rgba(245, 158, 11, 0.1)' },
+            ];
+
+            chartConfigs.forEach(config => {
+                const canvas = document.getElementById(config.id);
+                if (!canvas) return;
+                
+                const ctx = canvas.getContext('2d');
+                datasets[config.id] = { labels: [], data: [] };
+                
+                charts[config.id] = new Chart(ctx, {
+                    type: 'line',
+                    data: {
+                        labels: datasets[config.id].labels,
+                        datasets: [{
+                            label: config.label,
+                            data: datasets[config.id].data,
+                            borderColor: config.color,
+                            backgroundColor: config.gradient,
+                            tension: 0.4,
+                            borderWidth: 3,
+                            pointRadius: 0,
+                            pointHoverRadius: 6,
+                            fill: true,
+                            pointBackgroundColor: config.color,
+                            pointBorderColor: '#ffffff',
+                            pointBorderWidth: 2,
+                        }]
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        animation: {
+                            duration: 1000,
+                            easing: 'easeInOutQuart'
+                        },
+                        interaction: {
+                            intersect: false,
+                            mode: 'index'
+                        },
+                        scales: {
+                            x: {
+                                display: true,
+                                grid: {
+                                    color: 'rgba(255, 255, 255, 0.1)',
+                                    drawBorder: false
+                                },
+                                ticks: {
+                                    color: '#9ca3af',
+                                    font: {
+                                        size: 12
+                                    }
+                                },
+                                title: {
+                                    display: true,
+                                    text: 'Time',
+                                    color: '#9ca3af',
+                                    font: {
+                                        size: 14,
+                                        weight: 'bold'
+                                    }
+                                }
+                            },
+                            y: {
+                                display: true,
+                                grid: {
+                                    color: 'rgba(255, 255, 255, 0.1)',
+                                    drawBorder: false
+                                },
+                                ticks: {
+                                    color: '#9ca3af',
+                                    font: {
+                                        size: 12
+                                    }
+                                },
+                                title: {
+                                    display: true,
+                                    text: 'Value',
+                                    color: '#9ca3af',
+                                    font: {
+                                        size: 14,
+                                        weight: 'bold'
+                                    }
+                                },
+                                beginAtZero: false
+                            }
+                        },
+                        plugins: {
+                            legend: {
+                                display: true,
+                                labels: {
+                                    color: '#ffffff',
+                                    font: {
+                                        size: 14,
+                                        weight: 'bold'
+                                    }
+                                }
+                            },
+                            tooltip: {
+                                backgroundColor: 'rgba(0, 0, 0, 0.8)',
+                                titleColor: '#ffffff',
+                                bodyColor: '#ffffff',
+                                borderColor: config.color,
+                                borderWidth: 1,
+                                cornerRadius: 8,
+                                displayColors: true
+                            }
+                        }
+                    }
+                });
+            });
+
+            // Correlation chart
+            const corrCtx = document.getElementById('corr-chart')?.getContext('2d');
+            if (corrCtx) {
+                corrChart = new Chart(corrCtx, {
+                    type: 'line',
+                    data: {
+                        labels: [],
+                        datasets: [
+                            {
+                                label: 'Series A',
+                                data: [],
+                                borderColor: '#3b82f6',
+                                backgroundColor: 'rgba(59, 130, 246, 0.1)',
+                                tension: 0.4,
+                                pointRadius: 0,
+                                pointHoverRadius: 6,
+                                fill: true,
+                                borderWidth: 3
+                            },
+                            {
+                                label: 'Series B',
+                                data: [],
+                                borderColor: '#10b981',
+                                backgroundColor: 'rgba(16, 185, 129, 0.1)',
+                                tension: 0.4,
+                                pointRadius: 0,
+                                pointHoverRadius: 6,
+                                fill: true,
+                                borderWidth: 3
+                            }
+                        ]
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        animation: {
+                            duration: 1000,
+                            easing: 'easeInOutQuart'
+                        },
+                        scales: {
+                            x: {
+                                display: true,
+                                grid: {
+                                    color: 'rgba(255, 255, 255, 0.1)',
+                                    drawBorder: false
+                                },
+                                ticks: {
+                                    color: '#9ca3af'
+                                },
+                                title: {
+                                    display: true,
+                                    text: 'Time',
+                                    color: '#9ca3af',
+                                    font: {
+                                        size: 14,
+                                        weight: 'bold'
+                                    }
+                                }
+                            },
+                            y: {
+                                display: true,
+                                grid: {
+                                    color: 'rgba(255, 255, 255, 0.1)',
+                                    drawBorder: false
+                                },
+                                ticks: {
+                                    color: '#9ca3af'
+                                },
+                                title: {
+                                    display: true,
+                                    text: 'Value',
+                                    color: '#9ca3af',
+                                    font: {
+                                        size: 14,
+                                        weight: 'bold'
+                                    }
+                                }
+                            }
+                        },
+                        plugins: {
+                            legend: {
+                                display: true,
+                                labels: {
+                                    color: '#ffffff',
+                                    font: {
+                                        size: 14,
+                                        weight: 'bold'
+                                    }
+                                }
+                            },
+                            tooltip: {
+                                backgroundColor: 'rgba(0, 0, 0, 0.8)',
+                                titleColor: '#ffffff',
+                                bodyColor: '#ffffff',
+                                borderColor: '#3b82f6',
+                                borderWidth: 1,
+                                cornerRadius: 8
+                            }
+                        }
+                    }
+                });
+            }
+        }
+
+        // Enhanced socket connection with reconnection logic
+        function connectSocket() {
+            socket = io({
+                transports: ['websocket'],
+                upgrade: false
+            });
+
+            socket.on('connect', () => {
+                console.log('Connected to IoT server');
+                updateConnectionStatus(true);
+            });
+
+            socket.on('disconnect', () => {
+                console.log('Disconnected from IoT server');
+                updateConnectionStatus(false);
+            });
+
+            socket.on('connect_error', (error) => {
+                console.error('Connection error:', error);
+                updateConnectionStatus(false);
+            });
+
+            socket.on('history', (history) => {
+                clearAllDatasets();
+                telemetryQueue.push(...history);
+                scheduleFlush();
+            });
+
+            socket.on('telemetry', (metric) => {
+                telemetryQueue.push(metric);
+                scheduleFlush();
+            });
+
+            socket.on('alerts', (items) => {
+                if (Array.isArray(items)) {
+                    items.forEach(renderAlert);
+                }
+            });
+            
+            socket.on('alert', (alert) => {
+                renderAlert(alert);
+            });
+        }
+
+        function updateConnectionStatus(connected) {
+            const statusIndicator = document.querySelector('.status-indicator');
+            const statusText = document.querySelector('.text-green-400');
+            
+            if (connected) {
+                statusIndicator.className = 'status-indicator status-online';
+                statusText.textContent = 'All Systems Operational';
+                statusText.className = 'text-green-400 font-semibold';
+            } else {
+                statusIndicator.className = 'status-indicator status-warning';
+                statusText.textContent = 'Connection Issues';
+                statusText.className = 'text-yellow-400 font-semibold';
+            }
+        }
+
+        function scheduleFlush() {
+            if (flushTimer) return;
+            flushTimer = setTimeout(() => {
+                const batch = telemetryQueue.splice(0, telemetryQueue.length);
+                window.__telemetryBuffer = window.__telemetryBuffer || [];
+                
+                batch.forEach(item => {
+                    window.__telemetryBuffer.push(item);
+                    if (window.__telemetryBuffer.length > 3000) {
+                        window.__telemetryBuffer.shift();
+                    }
+                    handleMetric(item);
+                    dataPointCount++;
+                });
+                
+                updateAllCharts();
+                updateSystemMetrics();
+                flushTimer = null;
+            }, 200);
+        }
+
+        function clearAllDatasets() {
+            for (const key in datasets) {
+                datasets[key].labels.length = 0;
+                datasets[key].data.length = 0;
+            }
+        }
+
+        function handleMetric(item) {
+            const timestamp = new Date(item.timestamp * 1000).toLocaleTimeString();
+            
+            if (item.device_id === "device-1" && typeof item.temperature !== 'undefined') {
+                updateMetricValue('temp-1-value', item.temperature.toFixed(1));
+                datasets['temp-chart-1'].labels.push(timestamp);
+                datasets['temp-chart-1'].data.push(item.temperature);
+                updateDeviceHealth('d1-', item);
+            } else if (item.device_id === "device-2" && typeof item.humidity !== 'undefined') {
+                updateMetricValue('humidity-2-value', item.humidity.toFixed(1));
+                datasets['humidity-chart-2'].labels.push(timestamp);
+                datasets['humidity-chart-2'].data.push(item.humidity);
+                updateDeviceHealth('d2-', item);
+            } else if (item.device_id === "device-3" && typeof item.light !== 'undefined') {
+                updateMetricValue('light-3-value', item.light.toFixed(0));
+                datasets['light-chart-3'].labels.push(timestamp);
+                datasets['light-chart-3'].data.push(item.light);
+                updateDeviceHealth('d3-', item);
+            }
+        }
+
+        function updateMetricValue(elementId, value) {
+            const element = document.getElementById(elementId);
+            if (element) {
+                element.style.transform = 'scale(1.1)';
+                element.textContent = value;
+                setTimeout(() => {
+                    element.style.transform = 'scale(1)';
+                }, 200);
+            }
+        }
+
+        function updateDeviceHealth(prefix, item) {
+            const metrics = ['battery', 'rssi', 'memory', 'uptime'];
+            metrics.forEach(metric => {
+                if (typeof item[metric] !== 'undefined') {
+                    const element = document.getElementById(prefix + metric);
+                    if (element) {
+                        element.textContent = item[metric];
+                    }
+                }
+            });
+        }
+
+        function updateAllCharts() {
+            for (const key in charts) {
+                if (charts[key]) {
+                    charts[key].update('none');
+                }
+            }
+            updateCorrelation();
+        }
+
+        function updateSystemMetrics() {
+            document.getElementById('data-points').textContent = dataPointCount;
+        }
+
+        function updateCorrelation() {
+            if (!corrChart) return;
+            
+            const aSel = document.getElementById('corr-a');
+            const bSel = document.getElementById('corr-b');
+            if (!aSel || !bSel) return;
+            
+            const a = parseSeriesKey(aSel.value);
+            const b = parseSeriesKey(bSel.value);
+            const timeline = new Set();
+            const aData = collectSeries(a.deviceId, a.metric, timeline);
+            const bData = collectSeries(b.deviceId, b.metric, timeline);
+            const labels = Array.from(timeline).sort();
+            
+            corrChart.data.labels = labels.map(ts => new Date(ts * 1000).toLocaleTimeString());
+            corrChart.data.datasets[0].data = labels.map(ts => aData.get(ts) ?? null);
+            corrChart.data.datasets[1].data = labels.map(ts => bData.get(ts) ?? null);
+            corrChart.data.datasets[0].label = `${a.deviceId}.${a.metric}`;
+            corrChart.data.datasets[1].label = `${b.deviceId}.${b.metric}`;
+            corrChart.update('none');
+        }
+
+        function parseSeriesKey(k) {
+            const [deviceId, metric] = k.split('.');
+            return { deviceId, metric };
+        }
+
+        function collectSeries(deviceId, metric, timeline) {
+            const map = new Map();
+            if (window.__telemetryBuffer) {
+                const items = window.__telemetryBuffer.filter(m => 
+                    m.device_id === deviceId && typeof m[metric] === 'number'
+                );
+                items.slice(-500).forEach(m => {
+                    map.set(m.timestamp, m[metric]);
+                    timeline.add(m.timestamp);
+                });
+            }
+            return map;
+        }
+
+        function renderAlert(alert) {
+            if (!alert) return;
+            
+            const alertsList = document.getElementById('alerts-list');
+            if (!alertsList) return;
+
+            // Remove "no alerts" message if it exists
+            const noAlertsMsg = alertsList.querySelector('.text-center');
+            if (noAlertsMsg) {
+                noAlertsMsg.remove();
+            }
+
+            const alertItem = document.createElement('div');
+            alertItem.className = 'alert-item';
+            
+            const alertType = alert.type === 'anomaly' ? 'ANOMALY' : 'PREDICTIVE';
+            const alertColor = alert.type === 'anomaly' ? 'text-red-400' : 'text-yellow-400';
+            const alertIcon = alert.type === 'anomaly' ? '⚠️' : '🔮';
+            
+            const timestamp = new Date(alert.timestamp * 1000).toLocaleTimeString();
+            
+            alertItem.innerHTML = `
+                <div class="flex items-center justify-between">
+                    <div class="flex items-center gap-3">
+                        <span class="text-2xl">${alertIcon}</span>
+                        <div>
+                            <div class="flex items-center gap-2">
+                                <span class="font-bold ${alertColor}">${alertType}</span>
+                                <span class="text-gray-400">•</span>
+                                <span class="text-white font-semibold">${alert.deviceId}</span>
+                            </div>
+                            <div class="text-gray-300 text-sm">${alert.message}</div>
+                        </div>
+                    </div>
+                    <div class="text-gray-400 text-sm">${timestamp}</div>
+                </div>
+            `;
+            
+            alertsList.appendChild(alertItem);
+            
+            // Keep only last 10 alerts
+            while (alertsList.children.length > 10) {
+                alertsList.removeChild(alertsList.firstChild);
+            }
+
+            // Update alert count
+            document.getElementById('total-alerts').textContent = alertsList.children.length;
+        }
+
+        // Event listeners
+        document.getElementById('corr-apply')?.addEventListener('click', updateCorrelation);
+        document.getElementById('clear-alerts')?.addEventListener('click', (e) => {
+            e.preventDefault();
+            const alertsList = document.getElementById('alerts-list');
+            if (alertsList) {
+                alertsList.innerHTML = `
+                    <div class="text-center text-gray-500 py-8">
+                        <svg class="w-12 h-12 mx-auto mb-4 text-gray-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"></path>
+                        </svg>
+                        <p>No active alerts</p>
+                    </div>
+                `;
+                document.getElementById('total-alerts').textContent = '0';
+            }
+        });
+
+        // Initialize everything
+        window.onload = () => {
+            createParticles();
+            initializeCharts();
+            connectSocket();
+        };
+    </script>
+</body>
+</html>
